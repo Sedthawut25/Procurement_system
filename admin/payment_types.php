@@ -7,45 +7,58 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once __DIR__ . '/../db.php';
 
-/* ❗ เดิม include header.php ก่อน check_role → หากสิทธิ์ไม่ใช่ Admin แล้ว redirect หลังมี output จะ error
-   ✅ แก้: ตรวจสิทธิ์ก่อนมี output เสมอ */
+/* ตรวจสิทธิ์ก่อนมี output เสมอ */
 if (empty($_SESSION['role']) || $_SESSION['role'] !== 'Admin') {
   header('Location: /procurement_system/login.php');
   exit;
 }
 
 /* ================== Actions (ทำก่อนแสดงผลเสมอ) ================== */
-// ❗ เดิม redirect เป็น relative 'payment_types.php' ได้ แต่แนะนำ absolute path กันหลง base
+// ลบ
 if (isset($_GET['delete'])) {
   $id = (int)$_GET['delete'];
   $stmt = $pdo->prepare('DELETE FROM payment_types WHERE id = ?');
   $stmt->execute([$id]);
-  header('Location: /procurement_system/admin/payment_types.php'); // ✅ absolute
+  header('Location: /procurement_system/admin/payment_types.php');
   exit;
 }
 
 $message = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-  $name = trim($_POST['name'] ?? '');
-  if ($name !== '') {
-    $stmt = $pdo->prepare('INSERT INTO payment_types (name) VALUES (?)');
-    $stmt->execute([$name]);
-    $message = 'เพิ่มประเภทการจ่ายเรียบร้อย';
-  } else {
-    $message = 'กรุณากรอกชื่อประเภทการจ่าย';
+  // อัปเดตชื่อ
+  if (isset($_POST['update_id'])) {
+    $id   = (int)($_POST['update_id'] ?? 0);
+    $name = trim($_POST['update_name'] ?? '');
+    if ($id <= 0) {
+      $message = 'ไม่พบรหัสรายการที่ต้องการแก้ไข';
+    } elseif ($name === '') {
+      $message = 'กรุณากรอกชื่อประเภทการจ่าย';
+    } else {
+      $upd = $pdo->prepare('UPDATE payment_types SET name = ? WHERE id = ?');
+      $upd->execute([$name, $id]);
+      $message = 'อัปเดตประเภทการจ่ายเรียบร้อย';
+    }
+  }
+  // เพิ่มรายการใหม่ (โค้ดเดิม)
+  else {
+    $name = trim($_POST['name'] ?? '');
+    if ($name !== '') {
+      $stmt = $pdo->prepare('INSERT INTO payment_types (name) VALUES (?)');
+      $stmt->execute([$name]);
+      $message = 'เพิ่มประเภทการจ่ายเรียบร้อย';
+    } else {
+      $message = 'กรุณากรอกชื่อประเภทการจ่าย';
+    }
   }
 }
 
 /* ================== Data ================== */
 $types = $pdo->query('SELECT * FROM payment_types ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
 
-/* ❗ เดิมไฟล์ include header.php ซ้ำ 2 ครั้ง (บรรทัดบนสุด และก่อน HTML) → ทำให้ HTML ซ้ำซ้อน/DOM เพี้ยน
-   ✅ แก้: include header.php แค่ครั้งนี้ครั้งเดียว (หลังจากจัดการ action/data เสร็จ) */
+/* include header หลัง action/data เสร็จ */
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<!-- ❗ เดิมไม่มี container/row ครอบ sidebar + main และมี <div class="row g-0"></div> ที่ปิดทันที → layout เพี้ยน
-     ✅ แก้: เปิด container-fluid + row g-0 ครอบ sidebar + main ให้ครบ -->
 <div class="container-fluid">
   <div class="row g-0">
 
@@ -79,8 +92,6 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 
     <!-- Main -->
-    <!-- ❗ เดิมใช้ col-md-10 + ms-sm-auto ปะปนกับ sidebar col-lg-2 → บาง breakpoint เพี้ยน
-         ✅ แก้: ใช้ col-lg-10 ให้คู่กับ sidebar col-lg-2 -->
     <main class="col-lg-10 app-content">
       <h2 class="mb-3">จัดการประเภทการจ่าย</h2>
 
@@ -88,6 +99,7 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="alert alert-info"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
       <?php endif; ?>
 
+      <!-- เพิ่มรายการใหม่ -->
       <form method="post" class="mb-3 d-flex">
         <input type="text" name="name" class="form-control me-2" placeholder="ชื่อประเภทการจ่าย" required>
         <button type="submit" class="btn btn-primary">เพิ่ม</button>
@@ -97,9 +109,9 @@ require_once __DIR__ . '/../includes/header.php';
         <table class="table table-bordered table-striped">
           <thead class="table-light">
             <tr>
-              <th>รหัส</th>
+              <th style="width:120px">รหัส</th>
               <th>ชื่อประเภทการจ่าย</th>
-              <th>ลบ</th>
+              <th style="width:380px">จัดการ</th>
             </tr>
           </thead>
           <tbody>
@@ -108,12 +120,40 @@ require_once __DIR__ . '/../includes/header.php';
                 <td><?= (int)$type['id'] ?></td>
                 <td><?= htmlspecialchars($type['name'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
                 <td>
-                  <a href="?delete=<?= (int)$type['id'] ?>"
-                    class="btn btn-sm btn-danger"
-                    onclick="return confirm('ยืนยันการลบประเภทนี้?')">ลบ</a>
+                  <!-- กล่องรวมปุ่มให้เรียงในแถวเดียวกัน -->
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+
+                    <!-- ฟอร์มแก้ไข (inline) -->
+                    <form method="post" class="d-flex align-items-center gap-2">
+                      <input type="hidden" name="update_id" value="<?= (int)$type['id'] ?>">
+                      <input
+                        type="text"
+                        name="update_name"
+                        class="form-control form-control-sm"
+                        value="<?= htmlspecialchars($type['name'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                        placeholder="ชื่อประเภทการจ่าย"
+                        required
+                        style="width:200px"
+                      >
+                      <button type="submit" class="btn btn-sm btn-warning">
+                        <i class="bi bi-pencil-square"></i> แก้ไข
+                      </button>
+                    </form>
+
+                    <!-- ปุ่มลบ (อยู่ชิดกับปุ่มแก้ไข) -->
+                    <a href="?delete=<?= (int)$type['id'] ?>"
+                       class="btn btn-sm btn-danger"
+                       onclick="return confirm('ยืนยันการลบประเภทนี้?')">
+                      <i class="bi bi-trash"></i> ลบ
+                    </a>
+
+                  </div>
                 </td>
               </tr>
             <?php endforeach; ?>
+            <?php if (empty($types)): ?>
+              <tr><td colspan="3" class="text-center text-muted">ยังไม่มีประเภทการจ่าย</td></tr>
+            <?php endif; ?>
           </tbody>
         </table>
       </div>

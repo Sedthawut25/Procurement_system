@@ -289,7 +289,6 @@ require_once __DIR__ . '/../includes/header.php';
               <th>เบอร์โทร</th>
               <th>อีเมล</th>
               <th>แผนก</th>
-              <th>ตำแหน่ง (คำนวณอัตโนมัติ)</th>
               <th style="width:160px">จัดการ</th>
             </tr>
           </thead>
@@ -301,7 +300,6 @@ require_once __DIR__ . '/../includes/header.php';
                 <td><?= htmlspecialchars($emp['phone']) ?></td>
                 <td><?= htmlspecialchars($emp['email']) ?></td>
                 <td><?= htmlspecialchars($emp['dept_name'] ?? '—') ?></td>
-                <td><?= htmlspecialchars($emp['effective_role'] ?? '—') ?></td>
                 <td>
                   <a class="btn btn-sm btn-warning" href="?edit=<?= $emp['id'] ?>">แก้ไข</a>
                   <a class="btn btn-sm btn-danger" href="?delete=<?= $emp['id'] ?>" onclick="return confirm('ยืนยันการลบพนักงานคนนี้?')">ลบ</a>
